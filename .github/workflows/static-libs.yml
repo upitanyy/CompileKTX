@@ -1,0 +1,379 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Static Libraries
+
+# Builds libktx and libktx_read as static libraries for every supported
+# OS/architecture and publishes one archive per target:
+#
+#   Linux    x86_64, aarch64         (manylinux_2_28 containers, gcc)
+#   macOS    arm64, x86_64, universal (Xcode)
+#   Windows  x64 (MSVC), x64 (ClangCL), arm64 (ClangCL)   (Visual Studio 2022)
+#   Android  arm64-v8a, x86_64, armeabi-v7a, x86          (NDK r27d, API 24)
+#
+# Only the libraries are built: no tools, tests, docs, bindings or load tests,
+# so no vcpkg, Vulkan SDK, Java or Python is needed. Basis Universal, the ASTC
+# encoder and dfdutils are merged into libktx.a / ktx.lib by the project's
+# own CMake files (see add_lib_dependencies in lib/CMakeLists.txt).
+#
+# The build options follow the existing platform scripts:
+#   scripts/build_linux.sh, build_macos.sh, build_win.ps1, build_android.sh
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Build configuration
+        type: choice
+        options: [Release, Debug]
+        default: Release
+      x86_isa:
+        description: ASTC encoder SIMD level for Linux and Windows x64 builds (avx2 needs Haswell or newer)
+        type: choice
+        options: [avx2, sse41, sse2]
+        default: avx2
+      release_tag:
+        description: If set, attach all archives to a draft release with this tag. Leave empty to only upload workflow artifacts.
+        type: string
+        default: ''
+
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+
+  pull_request:
+    paths:
+      - .github/workflows/static-libs.yml
+      - scripts/package_static_libs.sh
+      - scripts/static-lib-smoke/**
+      - CMakeLists.txt
+      - cmake/**
+      - lib/**
+      - external/**
+      - interface/basisu_c_binding/**
+      - other_include/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: static-libs-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CONFIG: ${{ inputs.configuration || 'Release' }}
+  X86_ISA: ${{ inputs.x86_isa || 'avx2' }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 90
+    # armeabi-v7a and x86 Android are not built by upstream CI. Report their
+    # failures without failing the workflow.
+    continue-on-error: ${{ matrix.experimental == true }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ---------------------------------------------------------------
+          # Linux. manylinux_2_28 keeps the glibc requirement low, same as the
+          # upstream package builds in linux.yml.
+          # ---------------------------------------------------------------
+          - id: linux-x86_64
+            name: Linux x86_64
+            kind: linux
+            os: ubuntu-latest
+            container: quay.io/pypa/manylinux_2_28_x86_64
+            generator: Ninja
+            # GNUInstallDirs would pick lib64 on RHEL-based images.
+            platform_args: -DCMAKE_INSTALL_LIBDIR=lib
+            x86_isa_selectable: true
+            smoke_run: true
+            link_notes: 'Link with: -lstdc++ -lm -ldl -pthread (glibc older than 2.34 needs -pthread explicitly).'
+          - id: linux-aarch64
+            name: Linux aarch64
+            kind: linux
+            os: ubuntu-24.04-arm
+            container: quay.io/pypa/manylinux_2_28_aarch64
+            generator: Ninja
+            platform_args: -DCMAKE_INSTALL_LIBDIR=lib
+            smoke_run: true
+            link_notes: 'Link with: -lstdc++ -lm -ldl -pthread (glibc older than 2.34 needs -pthread explicitly).'
+
+          # ---------------------------------------------------------------
+          # macOS. All three are built on an Apple Silicon runner. The x86_64
+          # slice is cross-compiled with SSE4.1 for ASTC, as build_macos.sh
+          # does, because many Intel Macs lack AVX2.
+          # ---------------------------------------------------------------
+          - id: macos-arm64
+            name: macOS arm64
+            kind: macos
+            os: macos-latest
+            generator: Xcode
+            platform_args: -DCMAKE_OSX_ARCHITECTURES=arm64
+            smoke_run: true
+            link_notes: 'Link with: -lc++ (deployment target 13.3).'
+          - id: macos-x86_64
+            name: macOS x86_64
+            kind: macos
+            os: macos-latest
+            generator: Xcode
+            platform_args: -DCMAKE_OSX_ARCHITECTURES=x86_64
+            extra_args: -DASTCENC_ISA_SSE41=ON
+            # Rosetta is not guaranteed on the runner. Build and link only.
+            smoke_run: false
+            link_notes: 'Link with: -lc++ (deployment target 13.3).'
+          - id: macos-universal
+            name: macOS universal (arm64 + x86_64)
+            kind: macos
+            os: macos-latest
+            generator: Xcode
+            platform_args: -DCMAKE_OSX_ARCHITECTURES=arm64;x86_64
+            smoke_run: true
+            link_notes: 'Link with: -lc++ (deployment target 13.3).'
+
+          # ---------------------------------------------------------------
+          # Windows. Visual Studio generator, static libraries use the
+          # default dynamic CRT (/MD, /MDd). x86 (Win32) is rejected by the
+          # project's CMake files.
+          # ---------------------------------------------------------------
+          - id: windows-x64-msvc
+            name: Windows x64 (MSVC)
+            kind: windows
+            os: windows-2022
+            generator: Visual Studio 17 2022
+            platform_args: -A x64
+            archive: zip
+            x86_isa_selectable: true
+            smoke_run: true
+            link_notes: 'Built with the dynamic CRT (/MD, /MDd). Use the same CRT in the consuming project.'
+          - id: windows-x64-clangcl
+            name: Windows x64 (ClangCL)
+            kind: windows
+            os: windows-2022
+            generator: Visual Studio 17 2022
+            platform_args: -A x64 -T ClangCL
+            archive: zip
+            x86_isa_selectable: true
+            smoke_run: true
+            link_notes: 'Built with clang-cl and the dynamic CRT (/MD, /MDd). Use the same CRT in the consuming project.'
+          - id: windows-arm64-clangcl
+            name: Windows arm64 (ClangCL)
+            kind: windows
+            os: windows-2022
+            generator: Visual Studio 17 2022
+            platform_args: -A ARM64 -T ClangCL
+            archive: zip
+            # Cross-compiled on an x64 runner: cannot run the smoke test.
+            smoke_run: false
+            link_notes: 'Built with clang-cl and the dynamic CRT (/MD, /MDd). Use the same CRT in the consuming project.'
+
+          # ---------------------------------------------------------------
+          # Android, cross-compiled on Linux with the NDK. ASTC uses NEON on
+          # arm64-v8a and the portable (no SIMD) code elsewhere; Basis
+          # Universal SSE is off, as in scripts/build_android.sh.
+          # ---------------------------------------------------------------
+          - id: android-arm64-v8a
+            name: Android arm64-v8a
+            kind: android
+            os: ubuntu-latest
+            generator: Ninja
+            platform_args: -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24
+            extra_args: -DASTCENC_ISA_NEON=ON
+            link_notes: 'Built with NDK r27d, API level 24, static libc++ (ANDROID_STL=c++_static).'
+          - id: android-x86_64
+            name: Android x86_64
+            kind: android
+            os: ubuntu-latest
+            generator: Ninja
+            platform_args: -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-24
+            extra_args: -DASTCENC_ISA_NONE=ON
+            link_notes: 'Built with NDK r27d, API level 24, static libc++ (ANDROID_STL=c++_static).'
+          - id: android-armeabi-v7a
+            name: Android armeabi-v7a (experimental)
+            kind: android
+            os: ubuntu-latest
+            generator: Ninja
+            platform_args: -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-24
+            extra_args: -DASTCENC_ISA_NONE=ON
+            experimental: true
+            link_notes: 'Built with NDK r27d, API level 24, static libc++ (ANDROID_STL=c++_static).'
+          - id: android-x86
+            name: Android x86 (experimental)
+            kind: android
+            os: ubuntu-latest
+            generator: Ninja
+            platform_args: -DANDROID_ABI=x86 -DANDROID_PLATFORM=android-24
+            extra_args: -DASTCENC_ISA_NONE=ON
+            experimental: true
+            link_notes: 'Built with NDK r27d, API level 24, static libc++ (ANDROID_STL=c++_static).'
+
+    env:
+      # Skip LFS downloads. The libraries do not need test images.
+      GIT_LFS_SKIP_SMUDGE: 1
+      GENERATOR: ${{ matrix.generator }}
+      PLATFORM_ARGS: ${{ matrix.platform_args }}
+      EXTRA_ARGS: ${{ matrix.extra_args }}
+      LABEL: ${{ matrix.id }}
+      ARCHIVE_FORMAT: ${{ matrix.archive || 'tar.gz' }}
+      LINK_NOTES: ${{ matrix.link_notes }}
+      SMOKE_RUN: ${{ matrix.smoke_run == true && 'true' || 'false' }}
+      BUILD_DIR: build
+      OUT_DIR: dist
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # Fetch all history to make sure tags are included. They are used
+          # to create the library version.
+          fetch-depth: 0
+
+      - name: Install build tools (manylinux)
+        if: matrix.kind == 'linux'
+        run: |
+          # The images ship an old cmake. Use current cmake and ninja.
+          /opt/python/cp312-cp312/bin/pip install cmake ninja
+          echo "/opt/python/cp312-cp312/bin" >> "$GITHUB_PATH"
+          # The job container runs as a different user than the checkout owner.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Force fetch provoking tag's annotation
+        # Work around https://github.com/actions/checkout/issues/290.
+        if: github.ref_type == 'tag'
+        run: git fetch -f origin ${{ github.ref }}:${{ github.ref }}
+
+      - name: Fetch upstream release tags if this repository has none
+        # The library version comes from `git describe --match "v[0-9]*"`.
+        # A fork may lack the upstream release tags, which would give every
+        # archive the version 0.0.0-noversion.
+        shell: bash
+        run: |
+          if ! git describe --tags --match "v[0-9]*" HEAD > /dev/null 2>&1; then
+            git fetch --no-recurse-submodules --tags https://github.com/KhronosGroup/KTX-Software.git || true
+          fi
+
+      - name: Install Ninja
+        if: matrix.kind == 'android'
+        run: sudo apt-get install -y ninja-build
+
+      - name: Set up Android NDK
+        if: matrix.kind == 'android'
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27d
+          add-to-path: false
+
+      - name: Select Android toolchain
+        if: matrix.kind == 'android'
+        env:
+          NDK_PATH: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          echo "PLATFORM_ARGS=$PLATFORM_ARGS -DCMAKE_TOOLCHAIN_FILE=$NDK_PATH/build/cmake/android.toolchain.cmake -DANDROID_NDK=$NDK_PATH -DBASISU_SSE=OFF -DLIBKTX_FEATURE_BASISU_SSE=OFF" >> "$GITHUB_ENV"
+
+      - name: Configure
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Only the libraries. Everything else would pull in vcpkg, the
+          # Vulkan SDK, Java, Python or Doxygen.
+          args=(-S . -B "$BUILD_DIR" -G "$GENERATOR"
+                -DBUILD_SHARED_LIBS=OFF
+                -DKTX_FEATURE_TOOLS=OFF
+                -DKTX_FEATURE_TESTS=OFF
+                -DKTX_FEATURE_LOADTEST_APPS=OFF
+                -DKTX_FEATURE_DOC=OFF
+                -DKTX_FEATURE_JNI=OFF
+                -DKTX_FEATURE_PY=OFF
+                -DKTX_WERROR=OFF)
+
+          # Single-configuration generators need the type at configure time.
+          # Visual Studio and Xcode choose it at build time with --config.
+          if [ "$GENERATOR" = "Ninja" ]; then
+            args+=("-DCMAKE_BUILD_TYPE=$CONFIG")
+          fi
+
+          # x86_64 SIMD level for the ASTC encoder. avx2 is the project default.
+          isa_args=""
+          if [ "${{ matrix.x86_isa_selectable }}" = "true" ]; then
+            case "$X86_ISA" in
+              sse41) isa_args="-DASTCENC_ISA_SSE41=ON" ;;
+              sse2)  isa_args="-DASTCENC_ISA_SSE2=ON" ;;
+            esac
+          fi
+
+          # shellcheck disable=SC2206  # these are lists of options
+          args+=($PLATFORM_ARGS $EXTRA_ARGS $isa_args)
+
+          echo "cmake ${args[*]}"
+          cmake "${args[@]}"
+          echo "cmake ${args[*]}" > "$BUILD_DIR/configure-args.txt"
+
+          # Make the non-default ISA visible in the file names.
+          if [ -n "$isa_args" ]; then
+            echo "LABEL=${LABEL}-${X86_ISA}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--build "$BUILD_DIR" --config "$CONFIG" --parallel --target ktx ktx_read)
+          if [ "$GENERATOR" = "Xcode" ]; then
+            # Static libraries are not signed. Keep xcodebuild from trying.
+            args+=(-- CODE_SIGN_IDENTITY= CODE_SIGN_ENTITLEMENTS= CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO)
+          fi
+          cmake "${args[@]}"
+
+      - name: Package
+        shell: bash
+        run: scripts/package_static_libs.sh package
+
+      - name: Smoke test (install, find_package, link${{ matrix.smoke_run && ', run' || '' }})
+        shell: bash
+        run: scripts/package_static_libs.sh smoke
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ktx-static-${{ env.LABEL }}-${{ env.CONFIG }}
+          path: |
+            ${{ env.OUT_DIR }}/*.tar.gz
+            ${{ env.OUT_DIR }}/*.zip
+            ${{ env.OUT_DIR }}/*.sha256
+          if-no-files-found: error
+          # The archives are already compressed.
+          compression-level: 0
+
+  release:
+    name: Attach archives to draft release
+    needs: build
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'tag') ||
+      (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ktx-static-*
+          merge-multiple: true
+          path: release
+
+      - name: List archives
+        run: ls -l release
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
+          draft: true
+          prerelease: true
+          files: release/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

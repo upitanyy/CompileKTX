@@ -26,7 +26,9 @@ Windows x86 (Win32) is not supported by the project's CMake files.
 2. Pick `Release` or `Debug`. For Linux and Windows x64 pick the ASTC SIMD
    level: `avx2` (default, needs Haswell or newer), `sse41` or `sse2`. A
    non-default level is added to the archive name.
-3. Download the archives from the run's **Artifacts**.
+3. If the macOS jobs wait for a runner and get cancelled ("job was not
+   acquired"), run again with another `macos_runner` label such as `macos-14`.
+4. Download the archives from the run's **Artifacts**.
 
 Pushing a tag such as `v4.4.0`, or filling in `release_tag` when running by
 hand, also attaches all archives to a **draft** release.

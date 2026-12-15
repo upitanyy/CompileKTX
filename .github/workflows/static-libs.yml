@@ -326,7 +326,13 @@ jobs:
             # Static libraries are not signed. Keep xcodebuild from trying.
             args+=(-- CODE_SIGN_IDENTITY= CODE_SIGN_ENTITLEMENTS= CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO)
           fi
-          cmake "${args[@]}"
+          # Keep the log so the first compiler errors can be shown as
+          # annotations. Those are readable without signing in to GitHub.
+          if ! cmake "${args[@]}" 2>&1 | tee build.log; then
+            grep -E -m 15 'error|Error:|FAILED|undefined reference|ld(\.lld)?:' build.log | cut -c1-400 |
+              while IFS= read -r line; do echo "::error title=Build error::${line//%/%25}"; done
+            exit 1
+          fi
 
       - name: Package
         shell: bash

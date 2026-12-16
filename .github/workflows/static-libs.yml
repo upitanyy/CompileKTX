@@ -313,6 +313,9 @@ jobs:
                 -DKTX_FEATURE_JNI=OFF
                 -DKTX_FEATURE_PY=OFF
                 -DKTX_WERROR=OFF
+                # Static libs must be linkable into PIE executables and shared
+                # objects (Ubuntu and Android default to PIE).
+                -DCMAKE_POSITION_INDEPENDENT_CODE=ON
                 # ASTC encoder defaults to -Werror. Newer compilers or other
                 # targets (clang on armv7 warns about -ffp-contract) must not
                 # break packaging because of a third-party warning.

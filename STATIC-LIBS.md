@@ -96,3 +96,5 @@ so the final link needs the C++ runtime.
 
 `scripts/static-lib-smoke` is a minimal consumer project. The workflow builds it
 against every archive, and runs it where the target can run on the runner.
+
+All libraries are built position-independent (`-fPIC`), so they link into PIE executables and shared objects on Linux and Android.

@@ -405,15 +405,24 @@ jobs:
         # Linux x86_64 library in it. This proves the layout and that the CMake
         # package works from its new location.
         run: |
-          set -euo pipefail
+          set -uo pipefail
           mkdir unpacked
           cd unpacked
           cmake -E tar xf ../dist/*.zip
-          cmake -S ../scripts/static-lib-smoke -B smoke -G Ninja \
-                -DCMAKE_BUILD_TYPE="$CONFIG" \
-                -DKtx_DIR="$PWD/vendors/linux/x86_64/lib/cmake/ktx"
-          cmake --build smoke
-          ./smoke/smoke
+          {
+            set -e
+            cmake -S ../scripts/static-lib-smoke -B smoke \
+                  -DCMAKE_BUILD_TYPE="$CONFIG" \
+                  -DKtx_DIR="$PWD/vendors/linux/x86_64/lib/cmake/ktx"
+            cmake --build smoke
+            ./smoke/smoke
+          } 2>&1 | tee check.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E -m 15 'rror|FAILED|undefined reference|not found' check.log | cut -c1-400 |
+              while IFS= read -r line; do echo "::error title=Consumer check::${line//%/%25}"; done
+            exit 1
+          fi
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7

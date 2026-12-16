@@ -405,10 +405,12 @@ jobs:
         # Linux x86_64 library in it. This proves the layout and that the CMake
         # package works from its new location.
         run: |
-          set -uo pipefail
+          # The runner starts bash with -e. Switch it off for the pipeline below,
+          # so that its status can be checked and the errors shown.
+          set +e -u -o pipefail
           mkdir unpacked
           cd unpacked
-          cmake -E tar xf ../dist/*.zip
+          cmake -E tar xf ../dist/*.zip || exit 1
           {
             set -e
             cmake -S ../scripts/static-lib-smoke -B smoke \

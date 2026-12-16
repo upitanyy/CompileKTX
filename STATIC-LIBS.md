@@ -26,10 +26,11 @@ Windows x86 (Win32) is not supported by the project's CMake files.
 2. Pick `Release` or `Debug`. For Linux and Windows x64 pick the ASTC SIMD
    level: `avx2` (default, needs Haswell or newer), `sse41` or `sse2`. A
    non-default level is added to the archive name.
-3. If the macOS jobs wait for a runner and get cancelled ("job was not
-   acquired"), run again with another `macos_runner` label such as `macos-15-intel` or
-   `macos-14`. Intel runners are a separate pool and cross-compile the arm64
-   slice, the smoke test then only runs for archives that match the host.
+3. The macOS jobs run on the Intel runner pool (`macos-15-intel`) by default,
+   because the Apple Silicon pool is often out of capacity ("job was not
+   acquired"). The arm64 slice is cross-compiled and its smoke test is only
+   built, not run. Set `macos_runner` (for example `macos-14`) to use another
+   pool.
 4. Download the archives from the run's **Artifacts**.
 
 Pushing a tag such as `v4.4.0`, or filling in `release_tag` when running by

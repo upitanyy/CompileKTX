@@ -33,7 +33,7 @@ on:
       macos_runner:
         description: Runner label for the macOS jobs. Try another one (macos-15-intel, macos-14, macos-26, macos-latest) if jobs wait for a runner and are cancelled.
         type: string
-        default: macos-15
+        default: macos-15-intel
       release_tag:
         description: If set, attach all archives to a draft release with this tag. Leave empty to only upload workflow artifacts.
         type: string
@@ -114,7 +114,7 @@ jobs:
           - id: macos-arm64
             name: macOS arm64
             kind: macos
-            os: ${{ inputs.macos_runner || 'macos-15' }}
+            os: ${{ inputs.macos_runner || 'macos-15-intel' }}
             generator: Xcode
             platform_args: -DCMAKE_OSX_ARCHITECTURES=arm64
             smoke_run: true
@@ -122,7 +122,7 @@ jobs:
           - id: macos-x86_64
             name: macOS x86_64
             kind: macos
-            os: ${{ inputs.macos_runner || 'macos-15' }}
+            os: ${{ inputs.macos_runner || 'macos-15-intel' }}
             generator: Xcode
             platform_args: -DCMAKE_OSX_ARCHITECTURES=x86_64
             extra_args: -DASTCENC_ISA_SSE41=ON
@@ -133,7 +133,7 @@ jobs:
           - id: macos-universal
             name: macOS universal (arm64 + x86_64)
             kind: macos
-            os: ${{ inputs.macos_runner || 'macos-15' }}
+            os: ${{ inputs.macos_runner || 'macos-15-intel' }}
             generator: Xcode
             platform_args: -DCMAKE_OSX_ARCHITECTURES=arm64;x86_64
             smoke_run: true

@@ -31,7 +31,7 @@ on:
         options: [avx2, sse41, sse2]
         default: avx2
       macos_runner:
-        description: Runner label for the macOS jobs. Try another one (macos-14, macos-26, macos-latest) if jobs wait for a runner and are cancelled.
+        description: Runner label for the macOS jobs. Try another one (macos-15-intel, macos-14, macos-26, macos-latest) if jobs wait for a runner and are cancelled.
         type: string
         default: macos-15
       release_tag:
@@ -126,8 +126,9 @@ jobs:
             generator: Xcode
             platform_args: -DCMAKE_OSX_ARCHITECTURES=x86_64
             extra_args: -DASTCENC_ISA_SSE41=ON
-            # Rosetta is not guaranteed on the runner. Build and link only.
-            smoke_run: false
+            # Runs only on an x86_64 host (see package_static_libs.sh), so it
+            # is skipped on Apple Silicon runners and run on Intel runners.
+            smoke_run: true
             link_notes: 'Link with: -lc++ (deployment target 13.3).'
           - id: macos-universal
             name: macOS universal (arm64 + x86_64)

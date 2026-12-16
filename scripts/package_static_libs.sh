@@ -169,6 +169,20 @@ smoke() {
   cmake "${args[@]}"
   cmake --build "$smoke_dir" --config "$CONFIG"
 
+  # A macOS archive for one architecture can only run on a matching host. This
+  # matters when the jobs use an Intel runner (macos-*-intel) for arm64 or the
+  # other way round. Universal archives run on either.
+  local host_arch need_arch=""
+  host_arch=$(uname -m)
+  case "$LABEL" in
+    macos-arm64*)  need_arch=arm64 ;;
+    macos-x86_64*) need_arch=x86_64 ;;
+  esac
+  if [[ "$SMOKE_RUN" == "true" && -n "$need_arch" && "$host_arch" != "$need_arch" ]]; then
+    echo "Host is $host_arch but this archive is $need_arch: building the smoke test only."
+    SMOKE_RUN=false
+  fi
+
   if [[ "$SMOKE_RUN" == "true" ]]; then
     local exe
     exe=$(find "$smoke_dir" -type f \( -name smoke -o -name smoke.exe \) | head -n 1)

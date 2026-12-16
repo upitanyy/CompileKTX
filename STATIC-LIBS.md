@@ -27,7 +27,9 @@ Windows x86 (Win32) is not supported by the project's CMake files.
    level: `avx2` (default, needs Haswell or newer), `sse41` or `sse2`. A
    non-default level is added to the archive name.
 3. If the macOS jobs wait for a runner and get cancelled ("job was not
-   acquired"), run again with another `macos_runner` label such as `macos-14`.
+   acquired"), run again with another `macos_runner` label such as `macos-15-intel` or
+   `macos-14`. Intel runners are a separate pool and cross-compile the arm64
+   slice, the smoke test then only runs for archives that match the host.
 4. Download the archives from the run's **Artifacts**.
 
 Pushing a tag such as `v4.4.0`, or filling in `release_tag` when running by

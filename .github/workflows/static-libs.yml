@@ -249,15 +249,30 @@ jobs:
         if: github.ref_type == 'tag'
         run: git fetch -f origin ${{ github.ref }}:${{ github.ref }}
 
-      - name: Fetch upstream release tags if this repository has none
-        # The library version comes from `git describe --match "v[0-9]*"`.
-        # A fork may lack the upstream release tags, which would give every
-        # archive the version 0.0.0-noversion.
+      - name: Determine library version
+        # The version normally comes from `git describe --match "v[0-9]*"`. A
+        # fork often has no release tags, which would make CMake warn and label
+        # every archive 0.0.0-noversion. Fetch the upstream tags in that case
+        # and pass the result to CMake explicitly.
         shell: bash
         run: |
-          if ! git describe --tags --match "v[0-9]*" HEAD > /dev/null 2>&1; then
+          set -euo pipefail
+          describe() { git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2> /dev/null || true; }
+          version=$(describe)
+          if [ -z "$version" ]; then
             git fetch --no-recurse-submodules --tags https://github.com/KhronosGroup/KTX-Software.git || true
+            version=$(describe)
           fi
+          if [ -z "$version" ]; then
+            # No release tag is an ancestor of this commit. Use the newest one.
+            version=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+          fi
+          if [ -z "$version" ]; then
+            echo "::error::No release tag (vX.Y.Z) found, so the library version cannot be determined."
+            exit 1
+          fi
+          echo "Library version tag: $version"
+          echo "KTX_GIT_VERSION_FULL=$version" >> "$GITHUB_ENV"
 
       - name: Install Ninja
         if: matrix.kind == 'android'
@@ -297,7 +312,8 @@ jobs:
                 # ASTC encoder defaults to -Werror. Newer compilers or other
                 # targets (clang on armv7 warns about -ffp-contract) must not
                 # break packaging because of a third-party warning.
-                -DASTCENC_WERROR=OFF)
+                -DASTCENC_WERROR=OFF
+                -DKTX_GIT_VERSION_FULL="$KTX_GIT_VERSION_FULL")
 
           # Single-configuration generators need the type at configure time.
           # Visual Studio and Xcode choose it at build time with --config.

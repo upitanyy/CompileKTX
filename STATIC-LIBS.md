@@ -60,7 +60,7 @@ unpacks the ZIP and builds the smoke test against `vendors/linux/x86_64`.
 ## Archive layout of a single target
 
 ```
-include/            public headers (ktx.h, ktxvulkan.h, KHR/khr_df.h)
+include/            public headers (ktx.h, ktxvulkan.h, KHR/khr_df.h, vkformat_enum.h, dfd.h)
 lib/libktx.a        full library (ktx.lib on Windows)
 lib/libktx_read.a   read-only library (ktx_read.lib on Windows)
 lib/cmake/ktx/      CMake package

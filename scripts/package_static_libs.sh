@@ -99,6 +99,34 @@ strip_debug_info() {
   done
 }
 
+# The install rules only cover ktx.h, ktxvulkan.h and KHR/khr_df.h. Consumers
+# also need the VkFormat enum (to fill ktxTextureCreateInfo::vkFormat without a
+# Vulkan SDK) and the dfdutils API that libktx.a exports. dfd.h includes the
+# enum header through a path that only exists in the source tree, so the copy
+# shipped here includes it from its own directory instead.
+install_extra_headers() {
+  local inc="$stage/include"
+  cp lib/src/vkformat_enum.h "$inc/vkformat_enum.h"
+  python3 - external/dfdutils/dfd.h "$inc/dfd.h" <<'PY'
+import re, sys
+src = open(sys.argv[1], encoding="utf-8").read()
+pattern = re.compile(
+    r'#if !defined\(LIBKTX\)\s*\n#include <vulkan/vulkan_core.h>\s*\n#else\s*\n'
+    r'#include "\.\./\.\./lib/src/vkformat_enum\.h"\s*\n#endif')
+out, n = pattern.subn('#include "vkformat_enum.h"', src)
+if n != 1:
+    sys.exit("dfd.h: expected include block not found")
+open(sys.argv[2], "w", encoding="utf-8", newline="\n").write(out)
+PY
+  local f
+  for f in ktx.h ktxvulkan.h KHR/khr_df.h vkformat_enum.h dfd.h; do
+    if [[ ! -s "$inc/$f" ]]; then
+      echo "Public header $f missing from $inc" >&2
+      exit 1
+    fi
+  done
+}
+
 package() {
   rm -rf "$stage"
   mkdir -p "$OUT_DIR"
@@ -128,6 +156,8 @@ package() {
 
   strip_debug_info
 
+  install_extra_headers
+
   cp LICENSE.md NOTICE.md "$stage/"
   cp -R LICENSES "$stage/LICENSES"
 
@@ -151,7 +181,7 @@ lib/$ktx_lib        full library: reading, writing, Basis Universal / ASTC
                     encoding and transcoding. Basis Universal, ASTC encoder
                     and dfdutils are merged into this single archive.
 lib/$ktx_read_lib   read-only library (no writing / encoding API).
-include/            public headers.
+include/            public headers (ktx.h, ktxvulkan.h, KHR/khr_df.h, vkformat_enum.h, dfd.h).
 lib/cmake/ktx/      CMake package. find_package(Ktx CONFIG REQUIRED) provides
                     KTX::ktx, which already defines KHRONOS_STATIC.
 

@@ -7,9 +7,12 @@
 // only built, which still proves the archive links.
 
 #include <ktx.h>
+#include <vkformat_enum.h>
+#include <dfd.h>
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 
 static int fail(const char* what, KTX_error_code rc) {
     std::fprintf(stderr, "FAIL: %s: %s (%d)\n", what, ktxErrorString(rc), static_cast<int>(rc));
@@ -25,10 +28,18 @@ int main() {
         return 1;
     }
 
+    // dfdutils API shipped in dfd.h must link too.
+    uint32_t* dfd = vk2dfd(VK_FORMAT_R8G8B8A8_UNORM);
+    if (dfd == nullptr || getDFDNumComponents(dfd) != 4) {
+        std::fprintf(stderr, "FAIL: vk2dfd\n");
+        return 1;
+    }
+    std::free(dfd);
+
     // Writing: build a small RGBA8 KTX2 texture (uses dfdutils).
     constexpr std::uint32_t kSize = 32;
     ktxTextureCreateInfo info{};
-    info.vkFormat = 37; // VK_FORMAT_R8G8B8A8_UNORM
+    info.vkFormat = VK_FORMAT_R8G8B8A8_UNORM;
     info.baseWidth = kSize;
     info.baseHeight = kSize;
     info.baseDepth = 1;

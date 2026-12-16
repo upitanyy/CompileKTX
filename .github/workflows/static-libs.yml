@@ -383,9 +383,51 @@ jobs:
           # The archives are already compressed.
           compression-level: 0
 
+  bundle:
+    name: Bundle vendors ZIP
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download all archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ktx-static-*-${{ env.CONFIG }}
+          merge-multiple: true
+          path: archives
+
+      - name: Make vendors ZIP
+        run: scripts/make_vendors_zip.sh archives dist
+
+      - name: Check the ZIP as a consumer would
+        # Unpack the ZIP somewhere else and build the smoke test against the
+        # Linux x86_64 library in it. This proves the layout and that the CMake
+        # package works from its new location.
+        run: |
+          set -euo pipefail
+          mkdir unpacked
+          cd unpacked
+          cmake -E tar xf ../dist/*.zip
+          cmake -S ../scripts/static-lib-smoke -B smoke -G Ninja \
+                -DCMAKE_BUILD_TYPE="$CONFIG" \
+                -DKtx_DIR="$PWD/vendors/linux/x86_64/lib/cmake/ktx"
+          cmake --build smoke
+          ./smoke/smoke
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ktx-vendors-${{ env.CONFIG }}
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error
+          compression-level: 0
+
   release:
     name: Attach archives to draft release
-    needs: build
+    needs: [build, bundle]
     if: >-
       (github.event_name == 'push' && github.ref_type == 'tag') ||
       (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
@@ -396,7 +438,7 @@ jobs:
       - name: Download all archives
         uses: actions/download-artifact@v8
         with:
-          pattern: ktx-static-*
+          pattern: ktx-*
           merge-multiple: true
           path: release
 

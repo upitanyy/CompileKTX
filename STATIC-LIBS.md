@@ -35,7 +35,29 @@ Windows x86 (Win32) is not supported by the project's CMake files.
 Pushing a tag such as `v4.4.0`, or filling in `release_tag` when running by
 hand, also attaches all archives to a **draft** release.
 
-## Archive layout
+## One ZIP with every target
+
+After all targets are built, the **Bundle vendors ZIP** job combines them into
+`KTX-Software-<version>-static-vendors-<Config>.zip` (artifact `ktx-vendors-<Config>`):
+
+```
+vendors/
+  linux/    x86_64/  aarch64/
+  macos/    arm64/  x86_64/  universal/
+  windows/  x64-msvc/  x64-clangcl/  arm64-clangcl/
+  android/  arm64-v8a/  x86_64/  armeabi-v7a/  x86/
+    include/        public headers
+    lib/            libktx, libktx_read and the CMake package
+    BUILD-INFO.txt
+LICENSE.md, NOTICE.md, LICENSES/
+```
+
+Unpack it into your project (for example as `third_party/ktx`) and point
+`Ktx_DIR` at `vendors/<platform>/<architecture>/lib/cmake/ktx`. The job only
+runs when every required target built, so the ZIP is never partial. It also
+unpacks the ZIP and builds the smoke test against `vendors/linux/x86_64`.
+
+## Archive layout of a single target
 
 ```
 include/            public headers (ktx.h, ktxvulkan.h, KHR/khr_df.h)

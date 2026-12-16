@@ -252,20 +252,22 @@ jobs:
       - name: Determine library version
         # The version normally comes from `git describe --match "v[0-9]*"`. A
         # fork often has no release tags, which would make CMake warn and label
-        # every archive 0.0.0-noversion. Fetch the upstream tags in that case
-        # and pass the result to CMake explicitly.
+        # every archive 0.0.0-noversion. Only the tag name is needed, so ask
+        # upstream for its tag list (a few KB) instead of fetching history, and
+        # pass the result to CMake explicitly.
         shell: bash
         run: |
           set -euo pipefail
-          describe() { git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2> /dev/null || true; }
-          version=$(describe)
+          version=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2> /dev/null || true)
           if [ -z "$version" ]; then
-            git fetch --no-recurse-submodules --tags https://github.com/KhronosGroup/KTX-Software.git || true
-            version=$(describe)
-          fi
-          if [ -z "$version" ]; then
-            # No release tag is an ancestor of this commit. Use the newest one.
-            version=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+            for attempt in 1 2 3 4 5; do
+              # versionsort.suffix sorts v5.0.0-rc2 before v5.0.0.
+              version=$(git -c versionsort.suffix=- ls-remote --tags --refs --sort=-v:refname \
+                          https://github.com/KhronosGroup/KTX-Software.git 'v[0-9]*' |
+                        head -n 1 | sed 's#.*refs/tags/##') && [ -n "$version" ] && break
+              echo "Could not list upstream tags (attempt $attempt), retrying..."
+              sleep $((attempt * 10))
+            done
           fi
           if [ -z "$version" ]; then
             echo "::error::No release tag (vX.Y.Z) found, so the library version cannot be determined."

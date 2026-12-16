@@ -421,8 +421,11 @@ jobs:
           } 2>&1 | tee check.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            grep -E -m 15 'rror|FAILED|undefined reference|not found' check.log | cut -c1-400 |
-              while IFS= read -r line; do echo "::error title=Consumer check::${line//%/%25}"; done
+            # One annotation holding the end of the log. %0A is a newline.
+            text=$(tail -n 25 check.log | cut -c1-500)
+            text=${text//'%'/'%25'}
+            text=${text//$'\n'/'%0A'}
+            echo "::error title=Consumer check::${text}"
             exit 1
           fi
 

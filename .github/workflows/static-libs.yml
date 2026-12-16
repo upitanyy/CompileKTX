@@ -294,6 +294,8 @@ jobs:
           NDK_PATH: ${{ steps.ndk.outputs.ndk-path }}
         run: |
           echo "PLATFORM_ARGS=$PLATFORM_ARGS -DCMAKE_TOOLCHAIN_FILE=$NDK_PATH/build/cmake/android.toolchain.cmake -DANDROID_NDK=$NDK_PATH -DBASISU_SSE=OFF -DLIBKTX_FEATURE_BASISU_SSE=OFF" >> "$GITHUB_ENV"
+          # The NDK's own strip: the host strip does not understand ARM objects.
+          echo "STRIP_TOOL=$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" >> "$GITHUB_ENV"
 
       - name: Configure
         shell: bash

@@ -22,6 +22,9 @@
 #   GENERATOR, PLATFORM_ARGS   Used by "smoke" so the test is built with the same
 #                              generator and toolchain as the library.
 #   SMOKE_RUN       "true" to run the smoke executable        (default: false)
+#   STRIP_TOOL      Tool that removes debug info from Release libraries. Needed for
+#                   cross builds (the Android jobs set it to the NDK's llvm-strip).
+#                   Default: strip -S on macOS, GNU strip --strip-debug elsewhere.
 
 set -euo pipefail
 
@@ -65,6 +68,37 @@ else
   ktx_read_lib=libktx_read.a
 fi
 
+# Remove debug info from the static libraries of a Release package. Some
+# toolchains put it in Release builds as well (the Android NDK adds -g), which
+# makes the archives about four times larger. Debug packages keep their symbols.
+# Windows static libraries do not hold debug info (it goes to separate .pdb
+# files), so there is nothing to strip for them.
+strip_debug_info() {
+  if [[ "$CONFIG" != "Release" || "$ARCHIVE_FORMAT" == "zip" ]]; then
+    return 0
+  fi
+
+  local tool=() lib before after
+  if [[ -n "${STRIP_TOOL:-}" ]]; then
+    tool=("$STRIP_TOOL" --strip-debug)        # llvm-strip from the NDK
+  elif [[ "$(uname -s)" == "Darwin" ]]; then
+    tool=(strip -S)                           # also handles universal archives
+  else
+    tool=(strip --strip-debug)                # GNU binutils
+  fi
+
+  for lib in "$stage/lib/$ktx_lib" "$stage/lib/$ktx_read_lib"; do
+    before=$(wc -c < "$lib" | tr -d ' ')
+    "${tool[@]}" "$lib"
+    after=$(wc -c < "$lib" | tr -d ' ')
+    echo "Stripped debug info from $(basename "$lib"): $before -> $after bytes"
+    if [[ ! -s "$lib" ]]; then
+      echo "$lib is empty after stripping" >&2
+      exit 1
+    fi
+  done
+}
+
 package() {
   rm -rf "$stage"
   mkdir -p "$OUT_DIR"
@@ -91,6 +125,8 @@ package() {
       exit 1
     fi
   done
+
+  strip_debug_info
 
   cp LICENSE.md NOTICE.md "$stage/"
   cp -R LICENSES "$stage/LICENSES"

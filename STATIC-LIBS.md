@@ -46,6 +46,9 @@ LICENSE.md, NOTICE.md, LICENSES/
 BUILD-INFO.txt      version, commit, exact configure command, link notes
 ```
 
+Release archives have their debug info stripped (`Debug` archives keep it).
+Windows static libraries carry no debug info to begin with.
+
 Verify a download with the `.sha256` file next to it.
 
 ## Using the library
